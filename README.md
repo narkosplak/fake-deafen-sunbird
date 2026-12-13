@@ -12,4 +12,4 @@ A Sunbird plugin for **Desktop Discord Phoenix** (ported from [hyyven/Vencord-Fa
 1. Open **Discord Phoenix** via **Sunbird**.
 2. Go to **Settings → Sunbird → Install from URL** (or **Install from file**) and select `fake-deafen.js`.
 3. Enable the plugin.
-4. Click the incognito button next to Mute/Deafen (or press `Ctrl+Shift+Q` / run `/fakedeafen`), then join a VC—or if you're already in one, tap Mute/Unmute once so Phoenix sends the updated voice state.
+4. Click the incognito button next to Mute/Deafen (or press `Ctrl+Shift+Q` / run `/fakedeafen`) to toggle Fake Deafen on or off—it applies immediately even if you're already in a VC!

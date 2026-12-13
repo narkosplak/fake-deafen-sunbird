@@ -1,5 +1,5 @@
 // @description Appear deafened, muted, or with camera off to others while still hearing and speaking
-// @version 1.1.3
+// @version 1.2.0
 // @author FakeDeafen (Sunbird Port)
 // @platform desktop
 // @permissions gateway discord hooks
@@ -118,6 +118,20 @@ function updateButton() {
   }
 }
 
+async function refreshVoiceState() {
+  if (typeof phoenix.discord?.command !== "function") return false;
+  try {
+    const info = await phoenix.discord.command("voice_connection_info");
+    if (!info) return false;
+    await phoenix.discord.command("toggle_self_mute");
+    await phoenix.sleep(60);
+    await phoenix.discord.command("toggle_self_mute");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function toggleFakeDeafen() {
   active = !active;
   try {
@@ -126,11 +140,17 @@ function toggleFakeDeafen() {
     // ignore
   }
   updateButton();
-  phoenix.ui.toast(
-    active
-      ? "Fake Deafen ON — join a VC or tap Mute/Unmute once to apply."
-      : "Fake Deafen OFF — tap Mute/Unmute once to sync."
-  );
+  refreshVoiceState().then((refreshed) => {
+    if (refreshed) {
+      phoenix.ui.toast(active ? "Fake Deafen ON" : "Fake Deafen OFF");
+    } else {
+      phoenix.ui.toast(
+        active
+          ? "Fake Deafen ON — will apply when you join a VC."
+          : "Fake Deafen OFF"
+      );
+    }
+  });
 }
 
 function syncAccountButton() {
@@ -208,20 +228,6 @@ function syncShortcut() {
 
 syncAccountButton();
 syncShortcut();
-
-if (typeof phoenix.discord?.command === "function") {
-  phoenix.discord
-    .command("hello")
-    .then((res) => {
-      const text = JSON.stringify(res);
-      const matches = text.match(/"[^"]*(?:voice|mute|deaf|audio|call|rtc)[^"]*"/gi) || [];
-      const unique = Array.from(new Set(matches));
-      phoenix.log.info(`libdiscord voice commands (${unique.length}): ${unique.join(", ")}`);
-    })
-    .catch((err) => {
-      phoenix.log.warn("hello command failed:", String(err));
-    });
-}
 
 phoenix.onUnload(() => {
   if (accountButton) {
