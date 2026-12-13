@@ -1,8 +1,8 @@
 // @description Appear deafened, muted, or with camera off to others while still hearing and speaking
-// @version 1.1.0
+// @version 1.1.3
 // @author FakeDeafen (Sunbird Port)
 // @platform desktop
-// @permissions gateway hooks
+// @permissions gateway discord hooks
 
 "use strict";
 
@@ -208,6 +208,20 @@ function syncShortcut() {
 
 syncAccountButton();
 syncShortcut();
+
+if (typeof phoenix.discord?.command === "function") {
+  phoenix.discord
+    .command("hello")
+    .then((res) => {
+      const text = JSON.stringify(res);
+      const matches = text.match(/"[^"]*(?:voice|mute|deaf|audio|call|rtc)[^"]*"/gi) || [];
+      const unique = Array.from(new Set(matches));
+      phoenix.log.info(`libdiscord voice commands (${unique.length}): ${unique.join(", ")}`);
+    })
+    .catch((err) => {
+      phoenix.log.warn("hello command failed:", String(err));
+    });
+}
 
 phoenix.onUnload(() => {
   if (accountButton) {
