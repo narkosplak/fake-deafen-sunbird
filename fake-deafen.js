@@ -1,5 +1,5 @@
-// @description Appear deafened, muted, or with camera off to others while still hearing and speaking (Desktop + Mobile)
-// @version 2.0.0
+// @description Appear deafened or muted to others while still hearing and speaking (Desktop + Mobile)
+// @version 2.0.1
 // @author FakeDeafen (Sunbird Port)
 // @permissions gateway discord hooks
 
@@ -73,12 +73,6 @@ const settings = phoenix.settings.define({
     title: "Fake Mute",
     description: "Send self_mute = true to Discord while keeping your mic active.",
     default: true,
-  },
-  fakeCam: {
-    type: "switch",
-    title: "Fake Camera Off",
-    description: "Send self_video = false to Discord.",
-    default: false,
   },
   showAccountButton: {
     type: "switch",
@@ -262,7 +256,6 @@ if (typeof phoenix.gateway?.onSend === "function") {
 
       if (settings.fakeDeafen) payload.self_deaf = true;
       if (settings.fakeMute) payload.self_mute = true;
-      if (settings.fakeCam) payload.self_video = false;
       return payload;
     })
   );

@@ -1,10 +1,10 @@
 # FakeDeafen (Sunbird / Discord Phoenix — Desktop + Mobile)
 
-A Sunbird plugin for **Discord Phoenix** (ported from [hyyven/Vencord-FakeDeafen](https://github.com/hyyven/Vencord-FakeDeafen)) that lets you appear deafened, muted, or with your camera off to others while still hearing and speaking locally.
+A Sunbird plugin for **Discord Phoenix** (ported from [hyyven/Vencord-FakeDeafen](https://github.com/hyyven/Vencord-FakeDeafen)) that lets you appear deafened or muted to others while still hearing and speaking locally.
 
 ## Features
 - Intercepts outgoing Gateway opcode 4 (`VOICE_STATE_UPDATE`) frames via `phoenix.gateway.onSend(4, ...)`.
-- Independent toggles for **Fake Deafen**, **Fake Mute**, and **Fake Camera Off**.
+- Independent toggles for **Fake Deafen** and **Fake Mute**.
 - **Desktop:** Incognito hat + glasses button in the bottom-left account bar (turns red with `X X` eyes when active), **`Ctrl+Shift+Q`** toggle keybind, and instant 1-click voice state refresh mid-call.
 - **Mobile (Android & iOS):** Chat header toggle button (`res://ic_mana_chat_eye` / `res://ic_mana_emoji_face_with_crossed_out_eyes`), `/fakedeafen` slash command, and Settings toggle button.
 
