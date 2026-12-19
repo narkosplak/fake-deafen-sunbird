@@ -1,16 +1,17 @@
-// @description Appear deafened, muted, or with camera off to others while still hearing and speaking
-// @version 1.2.0
+// @description Appear deafened, muted, or with camera off to others while still hearing and speaking (Desktop + Mobile)
+// @version 2.0.0
 // @author FakeDeafen (Sunbird Port)
-// @platform desktop
 // @permissions gateway discord hooks
 
 "use strict";
 
 // ---------------------------------------------------------------------------
-// Icons
+// Platform & Icons
 // ---------------------------------------------------------------------------
 
-// Exact incognito hat + glasses icon from hyyven/Vencord-FakeDeafen
+const IS_MOBILE = phoenix.platform === "android" || phoenix.platform === "ios";
+
+// Exact incognito hat + glasses icon from hyyven/Vencord-FakeDeafen (Desktop SVG)
 const ICON_OFF_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">' +
   '<rect x="6" y="8" width="20" height="4" rx="2" fill="currentColor"/>' +
@@ -31,6 +32,10 @@ const ICON_ON_SVG =
   '<path d="M14 23c1-1 3-1 4 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
   "</svg>";
 
+// Native Mana icons for Mobile Phoenix header button
+const MOBILE_ICON_OFF = "res://ic_mana_chat_eye";
+const MOBILE_ICON_ON = "res://ic_mana_emoji_face_with_crossed_out_eyes";
+
 const ACTIVE_TINT = 0xffed4245; // #ed4245 (same red as hyyven/Vencord-FakeDeafen)
 
 // ---------------------------------------------------------------------------
@@ -42,6 +47,12 @@ let active = Boolean(phoenix.storage.get("enabled"));
 
 /** @type {Phoenix.ButtonRemover | null} */
 let accountButton = null;
+
+/** @type {Phoenix.ButtonRemover | null} */
+let headerButton = null;
+
+/** @type {Phoenix.Remover | null} */
+let shortcutRemover = null;
 
 /** @type {Array<Phoenix.Remover>} */
 const removers = [];
@@ -71,16 +82,25 @@ const settings = phoenix.settings.define({
   },
   showAccountButton: {
     type: "switch",
-    title: "Show account bar toggle button",
-    description: "Add a quick toggle button next to Mute/Deafen in the bottom-left account bar.",
-    default: true,
+    title: "Show account bar button (Desktop)",
+    description: "Add the incognito toggle button next to Mute/Deafen in the bottom-left account bar.",
+    default: !IS_MOBILE,
     onChange() {
       syncAccountButton();
     },
   },
+  showHeaderButton: {
+    type: "switch",
+    title: "Show chat header button (Mobile)",
+    description: "Add a quick Fake Deafen toggle button in the chat header (recommended on Android/iOS).",
+    default: IS_MOBILE,
+    onChange() {
+      syncHeaderButton();
+    },
+  },
   enableKeybind: {
     type: "switch",
-    title: "Enable Ctrl+Shift+Q keybind",
+    title: "Enable Ctrl+Shift+Q keybind (Desktop)",
     description: "Toggle Fake Deafen with Ctrl+Shift+Q while Discord is focused.",
     default: true,
     onChange() {
@@ -101,7 +121,7 @@ const settings = phoenix.settings.define({
 // UI
 // ---------------------------------------------------------------------------
 
-function buttonState() {
+function accountButtonState() {
   return {
     icon: active ? ICON_ON_SVG : ICON_OFF_SVG,
     label: active ? "Disable Fake Deafen" : "Enable Fake Deafen",
@@ -109,17 +129,33 @@ function buttonState() {
   };
 }
 
-function updateButton() {
-  if (!accountButton) return;
-  try {
-    accountButton.update(buttonState());
-  } catch {
-    // ignore
+function headerButtonState() {
+  return {
+    icon: active ? MOBILE_ICON_ON : MOBILE_ICON_OFF,
+    label: active ? "Disable Fake Deafen" : "Enable Fake Deafen",
+    tint: active ? ACTIVE_TINT : null,
+  };
+}
+
+function updateButtons() {
+  if (accountButton) {
+    try {
+      accountButton.update(accountButtonState());
+    } catch {
+      // ignore
+    }
+  }
+  if (headerButton) {
+    try {
+      headerButton.update(headerButtonState());
+    } catch {
+      // ignore
+    }
   }
 }
 
 async function refreshVoiceState() {
-  if (typeof phoenix.discord?.command !== "function") return false;
+  if (IS_MOBILE || typeof phoenix.discord?.command !== "function") return false;
   try {
     const info = await phoenix.discord.command("voice_connection_info");
     if (!info) return false;
@@ -139,10 +175,16 @@ function toggleFakeDeafen() {
   } catch {
     // ignore
   }
-  updateButton();
+  updateButtons();
   refreshVoiceState().then((refreshed) => {
     if (refreshed) {
       phoenix.ui.toast(active ? "Fake Deafen ON" : "Fake Deafen OFF");
+    } else if (IS_MOBILE) {
+      phoenix.ui.toast(
+        active
+          ? "Fake Deafen ON — join a VC or tap Mute/Unmute once to apply."
+          : "Fake Deafen OFF — tap Mute/Unmute once to sync."
+      );
     } else {
       phoenix.ui.toast(
         active
@@ -158,15 +200,51 @@ function syncAccountButton() {
     accountButton();
     accountButton = null;
   }
-  if (!settings.showAccountButton) return;
+  if (IS_MOBILE || !settings.showAccountButton) return;
   if (typeof phoenix.ui.addAccountButton !== "function") return;
 
-  const state = buttonState();
+  const state = accountButtonState();
   accountButton = phoenix.ui.addAccountButton({
     icon: state.icon,
     label: state.label,
     tint: state.tint ?? undefined,
     onPress() {
+      toggleFakeDeafen();
+    },
+  });
+}
+
+function syncHeaderButton() {
+  if (headerButton) {
+    headerButton();
+    headerButton = null;
+  }
+  if (!settings.showHeaderButton) return;
+  if (typeof phoenix.ui.addHeaderButton !== "function") return;
+
+  const state = headerButtonState();
+  headerButton = phoenix.ui.addHeaderButton({
+    icon: state.icon,
+    label: state.label,
+    tint: state.tint ?? undefined,
+    onPress() {
+      toggleFakeDeafen();
+    },
+  });
+}
+
+function syncShortcut() {
+  if (shortcutRemover) {
+    shortcutRemover();
+    shortcutRemover = null;
+  }
+  if (IS_MOBILE || !settings.enableKeybind) return;
+  if (typeof phoenix.ui.addShortcut !== "function") return;
+  shortcutRemover = phoenix.ui.addShortcut({
+    key: "q",
+    ctrl: true,
+    shift: true,
+    run() {
       toggleFakeDeafen();
     },
   });
@@ -189,7 +267,7 @@ if (typeof phoenix.gateway?.onSend === "function") {
     })
   );
 } else {
-  phoenix.log.warn("phoenix.gateway.onSend is unavailable on this client.");
+  phoenix.log.warn("phoenix.gateway.onSend is unavailable on this build.");
 }
 
 // ---------------------------------------------------------------------------
@@ -206,33 +284,18 @@ removers.push(
   })
 );
 
-/** @type {Phoenix.Remover | null} */
-let shortcutRemover = null;
-
-function syncShortcut() {
-  if (shortcutRemover) {
-    shortcutRemover();
-    shortcutRemover = null;
-  }
-  if (!settings.enableKeybind) return;
-  if (typeof phoenix.ui.addShortcut !== "function") return;
-  shortcutRemover = phoenix.ui.addShortcut({
-    key: "q",
-    ctrl: true,
-    shift: true,
-    run() {
-      toggleFakeDeafen();
-    },
-  });
-}
-
 syncAccountButton();
+syncHeaderButton();
 syncShortcut();
 
 phoenix.onUnload(() => {
   if (accountButton) {
     accountButton();
     accountButton = null;
+  }
+  if (headerButton) {
+    headerButton();
+    headerButton = null;
   }
   if (shortcutRemover) {
     shortcutRemover();

@@ -1,0 +1,172 @@
+diff --git a/crates/runtime-mobile/src/bridge/mod.rs b/crates/runtime-mobile/src/bridge/mod.rs
+index ff34a93..021d7f6 100644
+--- a/crates/runtime-mobile/src/bridge/mod.rs
++++ b/crates/runtime-mobile/src/bridge/mod.rs
+@@ -159,6 +159,9 @@ fn host_call(head: &[u8], frame: impl FnOnce() -> Vec<u8>) -> Action {
+          },
+       };
+    }
++   if crate::socket::wants_send(head) {
++      return crate::socket::intercept_send(&frame());
++   }
+    if discord::wants(head) {
+       discord::intercept_call(&frame())
+    } else {
+diff --git a/crates/runtime-mobile/src/socket.rs b/crates/runtime-mobile/src/socket.rs
+index 2e88dd8..2661c4b 100644
+--- a/crates/runtime-mobile/src/socket.rs
++++ b/crates/runtime-mobile/src/socket.rs
+@@ -5,10 +5,15 @@
+ use std::sync::OnceLock;
+ 
+ use memchr::memmem;
+-use phoenix_runtime::gateway;
++use phoenix_runtime::gateway::{
++   self,
++   SendAction,
++};
+ use phoenix_sigs::registry::EventId;
+ use phoenix_wire::{
+    DispatchEvent,
++   HostCall,
++   Value as WireValue,
+    decode_dispatch,
+    edit_frames,
+ };
+@@ -27,7 +32,11 @@ use crate::{
+       Action,
+       Sink,
+    },
+-   host::Event,
++   host::{
++      Event,
++      Field,
++      Method,
++   },
+ };
+ 
+ /// Discord's gateway JSON is compact, so `READY` and `READY_SUPPLEMENTAL` hold
+@@ -72,6 +81,60 @@ fn with_staff(data: &str) -> Option<String> {
+    Some([&data[..start], &marked, &data[start + user.len()..]].concat())
+ }
+ 
++/// Whether an outgoing `invoke` frame starting with `head` is a
++/// `WebSocket.sendText` call that any `phoenix.gateway.onSend` hook wants to
++/// inspect.
++pub fn wants_send(head: &[u8]) -> bool {
++   if !gateway::has_send_hooks() {
++      return false;
++   }
++   crate::host::table()
++      .and_then(|host| host.call(Method::WebSocketSendText))
++      .is_some_and(|target| HostCall::target(head) == Some(target))
++}
++
++/// Hands an outgoing `WebSocket.sendText` frame to `phoenix.gateway.onSend`
++/// hooks on Android and iOS.
++pub fn intercept_send(frame: &[u8]) -> Action {
++   let Ok(mut call) = HostCall::decode(frame) else {
++      return Action::Pass;
++   };
++   if !call.body.is_empty() {
++      let Ok(text) = std::str::from_utf8(&call.body) else {
++         return Action::Pass;
++      };
++      return match gateway::observe_send(text) {
++         SendAction::Pass => Action::Pass,
++         SendAction::Drop => Action::Drop,
++         SendAction::Replace(rewritten) => {
++            call.body = rewritten.into_bytes();
++            Action::Replace(call.encode())
++         },
++      };
++   }
++   let Some(text_key) = crate::host::table().and_then(|host| host.key(Field::Text)) else {
++      return Action::Pass;
++   };
++   let Some(text) = call.args.field(text_key).and_then(WireValue::as_str) else {
++      return Action::Pass;
++   };
++   match gateway::observe_send(text) {
++      SendAction::Pass => Action::Pass,
++      SendAction::Drop => Action::Drop,
++      SendAction::Replace(rewritten) => {
++         if let WireValue::Obj(ref mut fields) = call.args {
++            for (key, value) in fields.iter_mut() {
++               if *key == text_key {
++                  *value = WireValue::Str(rewritten);
++                  break;
++               }
++            }
++         }
++         Action::Replace(call.encode())
++      },
++   }
++}
++
+ pub struct Socket;
+ 
+ impl Sink for Socket {
+diff --git a/crates/runtime/phoenix.d.ts b/crates/runtime/phoenix.d.ts
+index 1e209f0..7a3aaf1 100644
+--- a/crates/runtime/phoenix.d.ts
++++ b/crates/runtime/phoenix.d.ts
+@@ -914,7 +914,7 @@ declare namespace Phoenix {
+   }
+ 
+   interface GatewaySendApi {
+-    /// Intercepts outgoing gateway frames for numeric opcode `op` (desktop only).
++    /// Intercepts outgoing gateway frames for numeric opcode `op` (desktop and mobile).
+     /// Receives the frame's `d` payload; return a replacement payload, `false` to
+     /// drop the frame, or nothing to pass the (possibly mutated) payload on.
+     /// Identify (2) and Resume (6) carry credentials and cannot be hooked. Other opcodes need
+diff --git a/crates/runtime/src/gateway.rs b/crates/runtime/src/gateway.rs
+index acf9688..6056a94 100644
+--- a/crates/runtime/src/gateway.rs
++++ b/crates/runtime/src/gateway.rs
+@@ -345,6 +345,12 @@ struct FrameOp {
+    op: u32,
+ }
+ 
++/// Whether any plugin currently has a `phoenix.gateway.onSend` hook registered.
++#[must_use]
++pub fn has_send_hooks() -> bool {
++   SEND_HOOK_COUNT.load(Ordering::Acquire) > 0
++}
++
+ /// Runs the JS send hooks for the frame's opcode, then the wasm ones on what
+ /// they left.
+ #[must_use]
+diff --git a/crates/wire/src/names.rs b/crates/wire/src/names.rs
+index 6504188..cfe7073 100644
+--- a/crates/wire/src/names.rs
++++ b/crates/wire/src/names.rs
+@@ -16,10 +16,11 @@ pub enum Method {
+    AppStateSetTheme,
+    KeyboardDismiss,
+    UpdatesRestart,
++   WebSocketSendText,
+ }
+ 
+ impl Method {
+-   pub const ALL: [Self; 11] = [
++   pub const ALL: [Self; 12] = [
+       Self::NetworkingRequest,
+       Self::LinkingOpenUrl,
+       Self::SystemOverlayToast,
+@@ -31,6 +32,7 @@ impl Method {
+       Self::AppStateSetTheme,
+       Self::KeyboardDismiss,
+       Self::UpdatesRestart,
++      Self::WebSocketSendText,
+    ];
+ 
+    #[must_use]
+@@ -47,6 +49,7 @@ impl Method {
+          Self::AppStateSetTheme => "AppState.setTheme",
+          Self::KeyboardDismiss => "Keyboard.dismiss",
+          Self::UpdatesRestart => "Updates.restart",
++         Self::WebSocketSendText => "WebSocket.sendText",
+       }
+    }
+ 
